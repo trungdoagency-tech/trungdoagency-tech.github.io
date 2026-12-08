@@ -1,0 +1,119 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Khảo sát sử dụng AI</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Figtree:wght@400;600;800&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<section class="band"><div class="wrap">
+  <h1>Bạn đang dùng AI của công ty thế nào?</h1>
+  <p class="lede">7 câu hỏi ngắn, khoảng 2 phút. Câu trả lời giúp công ty quyết định nên tiếp tục, mở rộng hay hỗ trợ thêm gì cho tài khoản AI đã cấp.</p>
+  <p class="note">Không cần đăng nhập. Chỉ người phụ trách khảo sát xem được câu trả lời.</p>
+
+  <form id="f" novalidate>
+    <div class="st" data-c="g" data-k="name"><span class="dot"></span>
+      <p class="q">Họ và tên của bạn</p>
+      <input type="text" id="name" maxlength="80" placeholder="VD: Nguyễn Văn An" autocomplete="name">
+    </div>
+    <div class="st" data-c="r" data-k="dept"><span class="dot"></span>
+      <p class="q">Bạn thuộc bộ phận nào?</p>
+      <div class="opts" id="o-dept"></div>
+    </div>
+    <div class="st" data-c="b" data-k="freq"><span class="dot"></span>
+      <p class="q">Tần suất bạn sử dụng tài khoản AI mà công ty cung cấp?</p>
+      <div class="opts" id="o-freq"></div>
+    </div>
+    <div class="st" data-c="a" data-k="uses"><span class="dot"></span>
+      <p class="q">Bạn dùng AI cho những việc gì?</p>
+      <p class="hint">Chọn tất cả việc phù hợp, rồi mô tả thêm nếu muốn.</p>
+      <div class="opts" id="o-uses"></div>
+      <input type="text" id="usesText" maxlength="300" placeholder="Việc khác hoặc mô tả cụ thể hơn (không bắt buộc)" style="margin-top:12px">
+    </div>
+    <div class="st" data-c="g" data-k="saved"><span class="dot"></span>
+      <p class="q">Mỗi tuần AI giúp bạn tiết kiệm khoảng bao nhiêu thời gian?</p>
+      <div class="opts" id="o-saved"></div>
+    </div>
+    <div class="st" data-c="r" data-k="rate"><span class="dot"></span>
+      <p class="q">Bạn hài lòng với công cụ AI hiện tại ở mức nào?</p>
+      <div class="opts scale" id="o-rate"></div>
+      <div class="ends"><span>Không hài lòng</span><span>Rất hài lòng</span></div>
+    </div>
+    <div class="st" data-c="b" data-k="note"><span class="dot"></span>
+      <p class="q">Khó khăn hoặc đề xuất của bạn <span class="note">(không bắt buộc)</span></p>
+      <textarea id="note" maxlength="1500" placeholder="VD: cần hướng dẫn viết prompt, muốn kết nối với Google Drive, bị giới hạn lượt dùng…"></textarea>
+    </div>
+    <div class="bar">
+      <button type="submit" id="go">Gửi câu trả lời</button>
+      <span id="msg" role="status"></span>
+    </div>
+  </form>
+
+  <div class="thanks" id="thanks">
+    <h2>Đã ghi nhận. Cảm ơn bạn!</h2>
+    <p>Câu trả lời của bạn đã được gửi đến người phụ trách khảo sát.</p>
+    <button type="button" class="ghost" id="again">Gửi thêm một câu trả lời khác</button>
+  </div>
+</div></section>
+
+<script src="config.js"></script>
+<script src="questions.js"></script>
+<script>
+{
+const Q = window.SURVEY_Q, C = window.SURVEY_CONFIG;
+const $ = id => document.getElementById(id);
+for (const k in Q) {
+  const multi = k === 'uses';
+  $('o-' + k).innerHTML = Q[k].o.map((v, i) =>
+    `<label><input type="${multi ? 'checkbox' : 'radio'}" name="${k}" value="${esc(v)}" id="${k}-${i}"><span>${esc(v)}</span></label>`).join('');
+}
+const f = $('f'), msg = $('msg'), go = $('go');
+const one = k => f.querySelector(`[name=${k}]:checked`)?.value || '';
+const read = () => ({
+  name: $('name').value.trim(), dept: one('dept'), freq: one('freq'),
+  uses: [...f.querySelectorAll('[name=uses]:checked')].map(x => x.value),
+  usesText: $('usesText').value.trim(), saved: one('saved'), rate: one('rate'), note: $('note').value.trim()
+});
+const mark = () => { const a = read(); for (const s of f.querySelectorAll('.st')) { const v = a[s.dataset.k]; s.classList.toggle('done', Array.isArray(v) ? v.length > 0 : !!v) } };
+const fill = a => {
+  $('name').value = a.name || ''; $('usesText').value = a.usesText || ''; $('note').value = a.note || '';
+  for (const k of ['dept', 'freq', 'saved', 'rate']) for (const x of f.querySelectorAll(`[name=${k}]`)) x.checked = x.value === String(a[k]);
+  for (const x of f.querySelectorAll('[name=uses]')) x.checked = (a.uses || []).includes(x.value);
+  mark();
+};
+const DK = 'ai-survey-draft';
+try { const d = JSON.parse(localStorage.getItem(DK) || 'null'); if (d) fill(d) } catch (e) {}
+f.addEventListener('input', () => {
+  mark(); if (msg.className === 'err') { msg.textContent = ''; msg.className = '' }
+  try { localStorage.setItem(DK, JSON.stringify(read())) } catch (e) {}
+});
+const setMsg = (t, c) => { msg.textContent = t; msg.className = c || '' };
+
+f.addEventListener('submit', async e => {
+  e.preventDefault();
+  const a = read(), miss = [];
+  if (!a.name) miss.push('họ tên'); if (!a.dept) miss.push('bộ phận'); if (!a.freq) miss.push('tần suất');
+  if (!a.uses.length && !a.usesText) miss.push('mục đích'); if (!a.saved) miss.push('thời gian tiết kiệm'); if (!a.rate) miss.push('mức hài lòng');
+  if (miss.length) { setMsg('Còn thiếu: ' + miss.join(', ') + '.', 'err'); return }
+  go.disabled = true; setMsg('Đang gửi…');
+  try {
+    const r = await fetch(C.SUPABASE_URL.replace(/\/$/, '') + '/rest/v1/responses', {
+      method: 'POST',
+      headers: { apikey: C.SUPABASE_ANON_KEY, Authorization: 'Bearer ' + C.SUPABASE_ANON_KEY, 'Content-Type': 'application/json', Prefer: 'return=minimal' },
+      body: JSON.stringify({ name: a.name, dept: a.dept, freq: a.freq, uses: a.uses, uses_text: a.usesText || null, saved: a.saved, rate: Number(a.rate), note: a.note || null })
+    });
+    if (!r.ok) throw new Error(r.status);
+    try { localStorage.removeItem(DK) } catch (e) {}
+    f.style.display = 'none'; $('thanks').style.display = 'block'; setMsg('');
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  } catch (err) { setMsg('Không gửi được. Vui lòng kiểm tra mạng và thử lại.', 'err') }
+  go.disabled = false;
+});
+$('again').addEventListener('click', () => { f.reset(); mark(); $('thanks').style.display = 'none'; f.style.display = 'block' });
+}
+</script>
+</body>
+</html>

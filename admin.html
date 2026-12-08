@@ -1,0 +1,104 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<title>Báo cáo khảo sát AI</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Figtree:wght@400;600;800&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<section class="band"><div class="wrap" style="max-width:960px">
+  <div class="top">
+    <h1 style="margin:0">Báo cáo khảo sát sử dụng AI</h1>
+    <div id="acts" style="display:none;gap:10px;flex-wrap:wrap">
+      <button type="button" class="ghost" id="csv">Tải CSV</button>
+      <button type="button" class="ghost" id="out">Đăng xuất</button>
+    </div>
+  </div>
+
+  <div id="loginBox">
+    <p class="lede" style="margin-top:12px">Chỉ quản trị viên xem được trang này. Nhập email, hệ thống sẽ gửi link đăng nhập vào hộp thư.</p>
+    <form class="login" id="lf" novalidate>
+      <input type="text" id="email" inputmode="email" autocomplete="email" placeholder="email@gmail.com">
+      <button type="submit" id="send">Gửi link đăng nhập</button>
+    </form>
+    <p id="lmsg" role="status"></p>
+  </div>
+
+  <div id="report" style="display:none">
+    <p class="note" id="who"></p>
+    <div class="kpi" id="kpi"></div>
+    <div id="charts" style="display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,380px),1fr));gap:0 40px"></div>
+    <div class="grp"><h3>Câu trả lời chi tiết</h3><div id="list"></div></div>
+  </div>
+</div></section>
+
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.js"></script>
+<script src="config.js"></script>
+<script src="questions.js"></script>
+<script>
+{
+const Q = window.SURVEY_Q, C = window.SURVEY_CONFIG;
+const $ = id => document.getElementById(id);
+const sb = supabase.createClient(C.SUPABASE_URL, C.SUPABASE_ANON_KEY);
+let rows = [];
+
+const fmt = t => { const d = new Date(t); return isNaN(d) ? '' : d.toLocaleDateString('vi-VN', { day: '2-digit', month: '2-digit', year: 'numeric' }) + ' ' + d.toLocaleTimeString('vi-VN', { hour: '2-digit', minute: '2-digit' }) };
+const lmsg = (t, c) => { $('lmsg').textContent = t; $('lmsg').className = c || '' };
+
+$('lf').addEventListener('submit', async e => {
+  e.preventDefault();
+  const email = $('email').value.trim().toLowerCase();
+  if (!/^\S+@\S+\.\S+$/.test(email)) { lmsg('Email chưa đúng.', 'err'); return }
+  $('send').disabled = true; lmsg('Đang gửi…');
+  const { error } = await sb.auth.signInWithOtp({ email, options: { emailRedirectTo: location.href.split('#')[0].split('?')[0] } });
+  $('send').disabled = false;
+  if (error) lmsg('Không gửi được: ' + error.message, 'err');
+  else lmsg('Đã gửi. Mở email và bấm vào link đăng nhập (kiểm tra cả mục Spam).', 'ok');
+});
+$('out').addEventListener('click', async () => { await sb.auth.signOut(); location.reload() });
+
+function render() {
+  const n = rows.length;
+  const rates = rows.map(r => Number(r.rate)).filter(x => x > 0);
+  const avg = rates.length ? (rates.reduce((s, x) => s + x, 0) / rates.length).toFixed(1) : '–';
+  const weekly = n ? Math.round(rows.filter(r => r.freq === Q.freq.o[0] || r.freq === Q.freq.o[1]).length / n * 100) + '%' : '–';
+  const big = n ? Math.round(rows.filter(r => ['1–3 giờ', '3–5 giờ', 'Trên 5 giờ'].includes(r.saved)).length / n * 100) + '%' : '–';
+  $('kpi').innerHTML = `<div><b>${n}</b><small>người đã trả lời</small></div><div><b>${avg}</b><small>điểm hài lòng trung bình / 5</small></div><div><b>${weekly}</b><small>dùng ít nhất vài lần mỗi tuần</small></div><div><b>${big}</b><small>tiết kiệm từ 1 giờ/tuần trở lên</small></div>`;
+  if (!n) { $('charts').innerHTML = ''; $('list').innerHTML = '<p class="empty">Chưa có ai trả lời.</p>'; return }
+  $('charts').innerHTML = Object.keys(Q).map(k => {
+    const cnt = Q[k].o.map(v => rows.filter(r => Array.isArray(r[k]) ? r[k].includes(v) : String(r[k]) === v).length);
+    const max = Math.max(1, ...cnt);
+    return `<div class="grp" style="--c:var(${Q[k].c})"><h3>${Q[k].t}</h3>${Q[k].o.map((v, i) => `<div class="row"><span>${k === 'rate' ? esc(v) + ' / 5' : esc(v)}</span><div class="track"><div class="fill" style="width:${cnt[i] / max * 100}%"></div></div><span class="n">${cnt[i]}</span></div>`).join('')}</div>`;
+  }).join('');
+  $('list').innerHTML = `<table class="stack"><thead><tr><th>Họ tên</th><th>Bộ phận</th><th>Tần suất</th><th>Việc dùng AI</th><th>Tiết kiệm</th><th>Hài lòng</th><th>Góp ý</th><th>Thời gian</th></tr></thead><tbody>${rows.map(r => `<tr><td>${esc(r.name)}</td><td>${esc(r.dept)}</td><td>${esc(r.freq)}</td><td>${esc([...(r.uses || []), r.uses_text].filter(Boolean).join('; '))}</td><td class="nw">${esc(r.saved)}</td><td>${esc(r.rate)}</td><td>${esc(r.note)}</td><td class="nw">${esc(fmt(r.created_at))}</td></tr>`).join('')}</tbody></table>`;
+}
+
+$('csv').addEventListener('click', () => {
+  const cols = ['created_at', 'name', 'dept', 'freq', 'uses', 'uses_text', 'saved', 'rate', 'note'];
+  const head = ['Thời gian', 'Họ tên', 'Bộ phận', 'Tần suất', 'Việc dùng AI', 'Mô tả thêm', 'Tiết kiệm/tuần', 'Hài lòng', 'Góp ý'];
+  const cell = v => { let s = Array.isArray(v) ? v.join('; ') : String(v ?? ''); if (/^[=+\-@]/.test(s)) s = "'" + s; return '"' + s.replace(/"/g, '""') + '"' };
+  const csv = '\ufeff' + [head.map(cell).join(','), ...rows.map(r => cols.map(c => cell(c === 'created_at' ? fmt(r[c]) : r[c])).join(','))].join('\r\n');
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(new Blob([csv], { type: 'text/csv;charset=utf-8' }));
+  a.download = 'ket-qua-khao-sat-ai.csv'; a.click();
+});
+
+async function show(session) {
+  if (!session) { $('loginBox').style.display = 'block'; $('report').style.display = 'none'; $('acts').style.display = 'none'; return }
+  $('loginBox').style.display = 'none'; $('report').style.display = 'block'; $('acts').style.display = 'flex';
+  const email = session.user.email || '';
+  $('who').textContent = 'Đang đăng nhập: ' + email;
+  $('list').innerHTML = '<p class="empty">Đang tải…</p>';
+  const { data, error } = await sb.from('responses').select('*').order('created_at', { ascending: false });
+  if (error) { $('list').innerHTML = '<p class="err">Không tải được dữ liệu.</p>'; return }
+  rows = data || []; render();
+}
+sb.auth.onAuthStateChange((_e, session) => setTimeout(() => show(session), 0));
+}
+</script>
+</body>
+</html>
